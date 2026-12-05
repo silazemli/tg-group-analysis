@@ -146,6 +146,21 @@ def test_seed_demo_matches_acceptance_fixture():
         assert db.query(User).count() == 3
         assert db.query(TelegramGroup).count() == 3
         assert db.query(GroupAccess).count() == 4
+        failed_runs = db.query(CollectionRun).filter_by(status=RunStatus.failed).all()
+        assert len(failed_runs) == 1
+        last_group = db.query(TelegramGroup).order_by(TelegramGroup.id.desc()).first()
+        assert last_group is not None
+        assert failed_runs[0].group_id == last_group.id
+        sourced_memberships = (
+            db.query(Membership, TelegramAccount)
+            .join(TelegramAccount, Membership.account_id == TelegramAccount.id)
+            .all()
+        )
+        assert all(
+            membership.manual_source == account.manual_source
+            and membership.automatic_source == account.automatic_source
+            for membership, account in sourced_memberships
+        )
         multi_group_account = (
             db.query(Membership.account_id)
             .group_by(Membership.account_id)

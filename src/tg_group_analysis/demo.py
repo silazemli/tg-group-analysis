@@ -202,6 +202,8 @@ def seed_demo(db: Session, config: ClassificationConfig) -> None:
                     account_id=account.id,
                     group_id=group.id,
                     added_at=now - timedelta(days=rng.randint(1, 45)),
+                    manual_source=account.manual_source,
+                    automatic_source=account.automatic_source,
                 )
                 for group in selected_groups
             ]
@@ -253,7 +255,7 @@ def seed_demo(db: Session, config: ClassificationConfig) -> None:
 
             status = (
                 RunStatus.failed
-                if group_index == 4 and run_index == 1
+                if group_index == len(groups) - 1 and run_index == 1
                 else RunStatus.partial
                 if run_index == 1
                 else RunStatus.completed

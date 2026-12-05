@@ -17,7 +17,7 @@ services:
       retries: 20
 
   migrate:
-    image: tg-group-analysis:${APP_TAG:-latest}
+    image: silazemli/tg-group-analysis:${APP_TAG:-latest}
     build: .
     restart: "no"
     depends_on:
@@ -42,7 +42,7 @@ services:
 
   app:
     build: .
-    image: tg-group-analysis:${APP_TAG:-latest}
+    image: silazemli/tg-group-analysis:${APP_TAG:-latest}
     restart: unless-stopped
     depends_on:
       migrate:
@@ -73,7 +73,7 @@ services:
       start_period: 15s
 
   worker:
-    image: tg-group-analysis:${APP_TAG:-latest}
+    image: silazemli/tg-group-analysis:${APP_TAG:-latest}
     restart: unless-stopped
     depends_on:
       migrate:
@@ -169,7 +169,7 @@ services:
 
   container-metrics:
     build: .
-    image: tg-group-analysis:${APP_TAG:-latest}
+    image: silazemli/tg-group-analysis:${APP_TAG:-latest}
     restart: unless-stopped
     environment:
       DOCKER_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-tg-group-analysis}
