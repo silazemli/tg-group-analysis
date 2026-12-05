@@ -194,21 +194,15 @@ uv sync
 POSTGRES_DB=tg_analysis
 POSTGRES_USER=tg_analysis
 POSTGRES_PASSWORD=replace-with-a-local-password
-POSTGRES_PORT=15432
-REDIS_PORT=16379
-DATABASE_URL=postgresql+psycopg://tg_analysis:replace-with-a-local-password@localhost:15432/tg_analysis
-REDIS_URL=redis://localhost:16379/0
+DATABASE_URL=postgresql+psycopg://tg_analysis:replace-with-a-local-password@localhost:5432/tg_analysis
+REDIS_URL=redis://localhost:6379/0
 SESSION_SECRET=replace-with-a-long-random-secret
 METRICS_TOKEN=replace-with-a-random-token
 DEMO_MODE=true
 COOKIE_SECURE=false
 ```
 
-`DATABASE_URL` должен соответствовать учётным данным PostgreSQL. Compose не подставляет одну переменную `.env` внутрь другой: если меняете порты, укажите новые номера непосредственно в `DATABASE_URL` и `REDIS_URL`. Замените примеры паролей и секретов случайными значениями; например, сгенерируйте их командой `openssl rand -hex 32`. Порты 15432 и 16379 опубликованы только на localhost, чтобы избежать конфликтов с часто занятыми стандартными портами. Обновите существующий `.env` теми же значениями, затем поднимите PostgreSQL и Redis из корня проекта:
-
-```bash
-docker compose -f compose.yaml -f compose.local.yaml up -d postgres redis
-```
+`DATABASE_URL` должен соответствовать учётным данным PostgreSQL. Замените примеры паролей и секретов случайными значениями; например, сгенерируйте их командой `openssl rand -hex 32`. Для запуска Python-приложения напрямую PostgreSQL и Redis должны быть установлены и доступны на указанных localhost-портах. Основной Compose-файл не публикует порты этих сервисов на хост. Чтобы запустить полный стек в Docker, используйте инструкции выше.
 
 Значения `.env` не загружаются автоматически в оболочку при запуске приложения напрямую. В PowerShell загрузите их так:
 
