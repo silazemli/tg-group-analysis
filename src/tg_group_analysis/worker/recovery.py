@@ -1,19 +1,36 @@
 from __future__ import annotations
 
 from ..database import db_session
-from ..models import CollectionRun, RunStatus
+from ..models import CollectionRun, RunStatus, TelegramGroup
 from ..redis_queue import RedisQueue
 
 
-def get_pending_run_ids() -> list[int]:
+def recover_pending_jobs(queue: RedisQueue) -> None:
     with db_session() as db:
-        return [
+        interrupted_runs = (
+            db.query(CollectionRun)
+            .filter(CollectionRun.status == RunStatus.running)
+            .with_for_update()
+            .all()
+        )
+        for run in interrupted_runs:
+            run.status = RunStatus.queued
+            run.started_at = None
+            run.finished_at = None
+            run.duration_seconds = 0
+            run.error_message = None
+            if run.manual_account_id is None:
+                group = db.get(TelegramGroup, run.group_id)
+                if group is not None:
+                    group.last_run_status = RunStatus.queued.value
+
+        db.flush()
+        queued_run_ids = [
             run_id
             for (run_id,) in db.query(CollectionRun.id)
             .filter(CollectionRun.status == RunStatus.queued)
             .all()
         ]
+        db.commit()
 
-
-def recover_pending_jobs(queue: RedisQueue) -> None:
-    queue.recover(get_pending_run_ids())
+    queue.recover(queued_run_ids)

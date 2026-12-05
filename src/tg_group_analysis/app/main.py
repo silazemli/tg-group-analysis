@@ -706,7 +706,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/users")
     def create_user(
         username: str = Form(),
-        password: str = Form(),
+        password: str = Form(default=""),
         role: UserRole = Form(),
         db: Session = Depends(get_db),
         user: User = Depends(current_user),
@@ -715,9 +715,14 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=403)
         if db.query(User).filter_by(username=username).first():
             raise HTTPException(status_code=409)
-        db.add(
-            User(username=username, password_hash=hash_password(password), role=role)
-        )
+        try:
+            password_hash = hash_password(password)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="Пароль должен содержать от 1 до 1024 байт UTF-8",
+            ) from exc
+        db.add(User(username=username, password_hash=password_hash, role=role))
         try:
             db.commit()
         except IntegrityError as exc:

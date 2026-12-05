@@ -359,6 +359,23 @@ def test_admin_can_create_user(client: TestClient):
     assert response.status_code == 303
 
 
+@pytest.mark.parametrize("password", ["x" * 1025, "я" * 513])
+def test_admin_rejects_invalid_password_length(client: TestClient, password: str):
+    login(client, "admin", "admin123")
+    username = f"invalid-password-{uuid4().hex}"
+
+    response = client.post(
+        "/admin/users",
+        data={"username": username, "password": password, "role": "user"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Пароль должен содержать от 1 до 1024 байт UTF-8"
+    with db_session() as db:
+        assert db.query(User).filter_by(username=username).first() is None
+
+
 def test_admin_can_enqueue_collection(client: TestClient):
     login(client, "admin", "admin123")
 
