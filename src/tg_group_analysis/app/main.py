@@ -345,6 +345,69 @@ def create_app() -> FastAPI:
     def readiness():
         return health()
 
+    @app.api_route(
+        "/grafana/{grafana_path:path}",
+        methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        include_in_schema=False,
+    )
+    async def grafana_proxy(
+        grafana_path: str,
+        request: Request,
+        db: Session = Depends(get_db),
+    ):
+        cookie = request.cookies.get("session")
+        if not cookie:
+            raise HTTPException(status_code=401)
+        try:
+            user_id = int(signer.unsign(cookie, max_age=60 * 60 * 12).decode())
+        except (BadSignature, ValueError):
+            raise HTTPException(status_code=401)
+        user = db.get(User, user_id)
+        if not user or not user.is_active:
+            raise HTTPException(status_code=401)
+        if user.role != UserRole.admin:
+            raise HTTPException(status_code=403)
+
+        from httpx import AsyncClient, HTTPError
+
+        upstream_path = f"/grafana/{grafana_path}"
+        if request.url.query:
+            upstream_path += f"?{request.url.query}"
+        try:
+            async with AsyncClient(
+                base_url="http://grafana:3000", timeout=30.0
+            ) as client:
+                upstream = await client.request(
+                    request.method,
+                    upstream_path,
+                    content=await request.body(),
+                    headers={
+                        name: value
+                        for name, value in request.headers.items()
+                        if name.lower()
+                        in {"content-type", "accept", "accept-encoding"}
+                    },
+                )
+        except HTTPError as exc:
+            logger.error(
+                "Grafana proxy request failed (%s)",
+                type(exc).__name__,
+                extra={"event": "monitoring.grafana_proxy_error"},
+            )
+            raise HTTPException(status_code=502, detail="Grafana unavailable") from exc
+
+        response_headers = {
+            name: value
+            for name, value in upstream.headers.items()
+            if name.lower()
+            in {"content-type", "cache-control", "location", "set-cookie"}
+        }
+        return Response(
+            content=upstream.content,
+            status_code=upstream.status_code,
+            headers=response_headers,
+        )
+
     @app.get("/metrics")
     def metrics_endpoint(request: Request):
         metrics_token = os.getenv("METRICS_TOKEN")

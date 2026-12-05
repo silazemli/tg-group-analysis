@@ -131,11 +131,14 @@ services:
   grafana:
     image: grafana/grafana:12.2.1
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    expose:
+      - "3000"
     environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set}
+      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s:%(http_port)s/grafana/"
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - grafana_data_v2:/var/lib/grafana
@@ -175,6 +178,7 @@ services:
       DOCKER_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-tg-group-analysis}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/volumes:/host/volumes:ro
     command: ["python", "-m", "tg_group_analysis.container_metrics_exporter"]
     expose:
       - "9400"

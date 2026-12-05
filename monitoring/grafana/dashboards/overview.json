@@ -546,6 +546,58 @@
       }
     },
     {
+      "type": "timeseries",
+      "title": "Использование Docker volumes",
+      "description": "Суммарный размер обычных файлов в каталогах _data volumes. Для каждого volume используется файловая система хоста; виртуальные и разреженные блоки могут влиять на фактическое занятое место.",
+      "targets": [
+        {
+          "expr": "docker_volume_usage_bytes",
+          "legendFormat": "{{volume}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 1,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 41
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Занятое дисковое пространство хоста",
+      "description": "Используемое пространство файловых систем; Docker volumes учитываются в файловой системе, где они хранятся.",
+      "targets": [
+        {
+          "expr": "node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|squashfs|ramfs\",mountpoint!~\"/run.*\"} - node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|squashfs|ramfs\",mountpoint!~\"/run.*\"}",
+          "legendFormat": "{{mountpoint}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 1,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 41
+      }
+    },
+    {
       "type": "logs",
       "title": "Логи приложения и worker",
       "datasource": {

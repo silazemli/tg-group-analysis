@@ -21,7 +21,6 @@ cp .env.example .env
 - `POSTGRES_PASSWORD`
 - `SESSION_SECRET`
 - `METRICS_TOKEN`
-- `GRAFANA_ADMIN_PASSWORD`
 
 Для локального запуска демоверсии по HTTP установите:
 
@@ -32,7 +31,7 @@ COOKIE_SECURE=false
 
 ### 3. Запуск проекта
 
-Доступны два способа запуска.
+Для локальной демоверсии по HTTP установите в `.env` `DEMO_MODE=true` и `COOKIE_SECURE=false`.
 
 **Вариант 1. Сборка Docker-образа из исходного кода**
 
@@ -57,7 +56,7 @@ docker compose up -d --no-build
 
 В этом случае Docker Compose загрузит готовый образ приложения из Docker Hub. Локальная сборка исходного кода не требуется.
 
-В обоих вариантах приложение будет доступно по адресу http://localhost:8000, Grafana — по адресу http://localhost:3000.
+В обоих вариантах приложение будет доступно по адресу http://localhost:8000. Grafana открывается через приложение по адресу http://localhost:8000/grafana/ только для вошедших администраторов сайта.
 
 ### Демонстрационный режим
 
@@ -189,25 +188,49 @@ Telegram-аккаунт, используемый для сбора данных
 uv sync
 ```
 
-Примените миграции базы данных:
+Для локального запуска приложения напрямую из виртуального окружения (без контейнера приложения) нужны Python 3.13+, PostgreSQL и Redis. Настройте `.env`:
+
+```dotenv
+POSTGRES_DB=tg_analysis
+POSTGRES_USER=tg_analysis
+POSTGRES_PASSWORD=replace-with-a-local-password
+POSTGRES_PORT=15432
+REDIS_PORT=16379
+DATABASE_URL=postgresql+psycopg://tg_analysis:replace-with-a-local-password@localhost:15432/tg_analysis
+REDIS_URL=redis://localhost:16379/0
+SESSION_SECRET=replace-with-a-long-random-secret
+METRICS_TOKEN=replace-with-a-random-token
+DEMO_MODE=true
+COOKIE_SECURE=false
+```
+
+`DATABASE_URL` должен соответствовать учётным данным PostgreSQL. Compose не подставляет одну переменную `.env` внутрь другой: если меняете порты, укажите новые номера непосредственно в `DATABASE_URL` и `REDIS_URL`. Замените примеры паролей и секретов случайными значениями; например, сгенерируйте их командой `openssl rand -hex 32`. Порты 15432 и 16379 опубликованы только на localhost, чтобы избежать конфликтов с часто занятыми стандартными портами. Обновите существующий `.env` теми же значениями, затем поднимите PostgreSQL и Redis из корня проекта:
+
+```bash
+docker compose -f compose.yaml -f compose.local.yaml up -d postgres redis
+```
+
+Значения `.env` не загружаются автоматически в оболочку при запуске приложения напрямую. В PowerShell загрузите их так:
+
+```powershell
+Get-Content .env | Where-Object { $_ -match '^[A-Za-z_][A-Za-z0-9_]*=' } | ForEach-Object {
+    $name, $value = $_ -split '=', 2
+    Set-Item -Path "Env:$name" -Value $value
+}
+```
+
+В Bash загрузите переменные командой `set -a; . ./.env; set +a`. Затем примените миграции и запустите приложение в той же оболочке:
 
 ```bash
 uv run alembic upgrade head
+uv run tg-group-analysis
 ```
 
-Запустите тесты:
+Для запуска тестов используйте:
 
 ```bash
 uv run pytest -q
 ```
-
-Запустите приложение:
-
-```bash
-uv run tg-group-analysis
-```
-
-Для локального запуска PostgreSQL должен быть доступен и настроен через переменные окружения из `.env`.
 
 Основные данные приложения хранятся в PostgreSQL. При запуске через Docker Compose данные сохраняются в Docker volume `postgres_data`.
 
@@ -223,7 +246,7 @@ uv run tg-group-analysis
 - **Alloy** — сбор и передача логов в Loki.
 - **cAdvisor** — сбор метрик контейнеров.
 - **Node Exporter** — сбор системных метрик.
-- **container-metrics** — экспорт расхода RAM и размера записываемого слоя контейнеров. Данные Docker volumes в размер записываемого слоя не входят.
+- **container-metrics** — экспорт расхода RAM, размера записываемого слоя контейнеров и суммарного размера файлов в Docker volumes проекта. Для чтения каталогов volumes используется read-only bind mount `/var/lib/docker/volumes`; метрика отражает размер файлов, а не точное физическое потребление блоков файловой системы.
 
 Дополнительные особенности:
 
@@ -232,7 +255,7 @@ uv run tg-group-analysis
 - Redis используется для хранения очереди фоновых заданий.
 - Отдельный worker выполняет сбор данных, чтобы длительные обращения к Telegram API не блокировали HTTP-сервер.
 - Prometheus, Loki, Alloy и cAdvisor не публикуются наружу.
-- Grafana опубликована только на `127.0.0.1`.
+- Grafana не публикует собственный порт и доступна только через `/grafana/` на веб-сервисе; reverse proxy проверяет сессию и роль администратора сайта для каждого запроса.
 - Метрики и логи сохраняются в Docker volumes с настройкой хранения на 30 дней.
 
 Telegram ID и username не используются в качестве меток Prometheus.

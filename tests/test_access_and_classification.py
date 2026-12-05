@@ -340,6 +340,25 @@ def test_admin_add_group_normalizes_ids_and_usernames(client: TestClient):
             db.commit()
 
 
+def test_grafana_proxy_requires_authenticated_site_admin(client: TestClient):
+    assert client.get("/grafana/").status_code == 401
+
+    login(client, "alice", "alice123")
+    assert client.get("/grafana/").status_code == 403
+
+    client.post("/logout", follow_redirects=False)
+    login(client, "admin", "admin123")
+    with patch("httpx.AsyncClient.request") as request:
+        request.return_value.status_code = 200
+        request.return_value.content = b"grafana"
+        request.return_value.headers = {"content-type": "text/html"}
+        response = client.get("/grafana/api/health")
+
+    assert response.status_code == 200
+    assert response.content == b"grafana"
+    request.assert_called_once()
+
+
 def test_admin_can_create_user(client: TestClient):
     with db_session() as db:
         existing = db.query(User).filter_by(username="charlie-test").first()

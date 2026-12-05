@@ -20,6 +20,9 @@
       <a href="/participants" class="{% if request.url.path == '/participants' %}active{% endif %}">
         <span>Участники</span>
       </a>
+      {% if user.role.value == "admin" %}
+      <a href="/grafana/" target="_blank" rel="noopener noreferrer"><span>Мониторинг</span></a>
+      {% endif %}
     </div>
     <form class="logout-form" method="post" action="/logout">
       <span class="user-chip">{{ user.username }}</span>

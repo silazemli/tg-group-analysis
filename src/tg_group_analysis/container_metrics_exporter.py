@@ -5,14 +5,13 @@ import json
 import logging
 import os
 import socket
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import quote
 
 from prometheus_client import start_http_server
-from prometheus_client.core import GaugeMetricFamily, REGISTRY
+from prometheus_client.core import REGISTRY, GaugeMetricFamily
 
 DOCKER_SOCKET = "/var/run/docker.sock"
 DOCKER_API_VERSION = "v1.41"
@@ -64,6 +63,44 @@ def container_working_set(container: dict[str, Any]) -> int:
     return working_set_bytes(stats)
 
 
+def volume_usage_bytes(
+    volume_name: str, volumes_path: str = "/host/volumes"
+) -> int:
+    volume_path = os.path.join(volumes_path, volume_name, "_data")
+    total_bytes = 0
+    pending_paths = [volume_path]
+    while pending_paths:
+        current_path = pending_paths.pop()
+        try:
+            with os.scandir(current_path) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            pending_paths.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            file_stat = entry.stat(follow_symlinks=False)
+                            total_bytes += getattr(
+                                file_stat,
+                                "st_blocks",
+                                (file_stat.st_size + 511) // 512,
+                            ) * 512
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total_bytes
+
+
+def compose_volume_names(project: str) -> list[str]:
+    volumes = docker_get("/volumes")
+    return sorted(
+        volume["Name"]
+        for volume in volumes.get("Volumes") or []
+        if (volume.get("Labels") or {}).get(PROJECT_LABEL) == project
+        and volume.get("Name")
+    )
+
+
 class ContainerMetricsCollector:
     def collect(self):
         project = os.environ.get("DOCKER_COMPOSE_PROJECT", "tg-group-analysis")
@@ -79,6 +116,15 @@ class ContainerMetricsCollector:
             "Working-set memory usage for a running Compose container.",
             labels=["name", "service"],
         )
+        volume_usage = GaugeMetricFamily(
+            "docker_volume_usage_bytes",
+            "Total size of regular files in a Docker volume.",
+            labels=["volume"],
+        )
+        for volume_name in compose_volume_names(project):
+            volume_usage.add_metric(
+                [volume_name], float(volume_usage_bytes(volume_name))
+            )
 
         selected = [
             container
@@ -105,6 +151,7 @@ class ContainerMetricsCollector:
 
         yield writable_layer
         yield memory_working_set
+        yield volume_usage
 
 
 def main() -> None:
