@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Вход{% endblock %}
+{% block content %}
+<section class="auth-card card">
+  <div class="auth-brand"><span class="brand-mark">TA</span></div>
+  <div class="page-heading auth-heading">
+    <p class="eyebrow">Telegram Analysis</p>
+    <h1>Добро пожаловать</h1>
+    <p>Войдите, чтобы открыть аналитику групп</p>
+  </div>
+  {% if error %}<p class="error alert">{{ error }}</p>{% endif %}
+  <form class="auth-form" method="post" action="/login">
+    <label>Имя пользователя
+      <input name="username" autocomplete="username" placeholder="Введите имя" required>
+    </label>
+    <label>Пароль
+      <input name="password" type="password" autocomplete="current-password" placeholder="Введите пароль" required>
+    </label>
+    <button class="button button-primary" type="submit">Войти в систему</button>
+  </form>
+</section>
+{% endblock %}

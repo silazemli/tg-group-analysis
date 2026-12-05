@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="detail-header">
+  <div class="page-heading">
+    <p class="eyebrow">Группа</p>
+    <h1>{{ group.title }}</h1>
+    <p class="detail-meta">Telegram: {{ group.telegram_id or ("@" ~ group.username if group.username else "—") }}</p>
+  </div>
+  {% if user.role.value == "admin" %}<form method="post" action="/admin/groups/{{ group.id }}/delete" onsubmit="return confirm('Удалить группу и связанные результаты?')"><button class="button button-danger" type="submit">Удалить группу</button></form>{% endif %}
+</div>
+
+{% if user.role.value == "admin" %}
+<div class="detail-grid">
+<section class="card">
+  <div class="card-heading"><h2>Сбор участников</h2></div>
+  <form method="post" action="/admin/groups/{{ group.id }}/collect">
+    <button class="button button-primary">Запустить сбор в фоне</button>
+  </form>
+  {% if latest_run %}
+  <p>Последний запуск: {{ latest_run.status.value }}{% if latest_run.finished_at %}, {{ latest_run.finished_at.strftime("%Y-%m-%d %H:%M") }}{% endif %}</p>
+  <p>Получено участников: {{ latest_run.classifications }}; обработано сообщений: {{ latest_run.processed_messages }}.</p>
+  {% if latest_run.telegram_errors %}<p>Ошибок Telegram: {{ latest_run.telegram_errors }}.</p>{% endif %}
+  {% if latest_run.flood_waits %}<p>Ограничений частоты Telegram: {{ latest_run.flood_waits }}.</p>{% endif %}
+  {% if latest_run.error_message %}<p class="error">{{ latest_run.error_message }}</p>{% endif %}
+  {% endif %}
+</section>
+<section class="card">
+  <div class="card-heading"><h2>Назначить доступ</h2></div>
+  <form class="stacked-form" method="post" action="/admin/groups/{{ group.id }}/access">
+    <label>Пользователь
+      <select name="user_id" required>
+        <option value="" selected disabled>Выберите пользователя</option>
+        {% for site_user in site_users %}
+        <option value="{{ site_user.id }}">{{ site_user.username }} (ID {{ site_user.id }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="button button-primary">Назначить</button>
+  </form>
+  <h3>Текущие назначения</h3>
+  {% if assigned_users %}
+  <table>
+    <thead><tr><th>Пользователь</th><th>ID</th><th>Действие</th></tr></thead>
+    <tbody>
+    {% for site_user in assigned_users %}
+    <tr>
+      <td>{{ site_user.username }}</td>
+      <td>{{ site_user.id }}</td>
+      <td>
+        <form method="post" action="/admin/groups/{{ group.id }}/access/{{ site_user.id }}/revoke">
+          <button class="button button-ghost" type="submit">Отозвать доступ</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Пользователям доступ не назначен.</p>
+  {% endif %}
+</section>
+<section class="card">
+  <div class="card-heading"><h2>Ручное наблюдение</h2></div>
+  <form class="stacked-form" method="post" action="/admin/accounts">
+    <input type="hidden" name="group_id" value="{{ group.id }}">
+    <label>Telegram ID <input name="telegram_id" required></label>
+    <label>Имя <input name="first_name"></label>
+    <label>Username <input name="username"></label>
+    <button class="button button-primary">Добавить</button>
+  </form>
+</section>
+</div>
+{% endif %}
+
+<div class="card-heading results-heading"><h2>Результаты</h2></div>
+<section class="table-card">
+<div class="table-scroll">
+<table>
+  <thead><tr><th>Аккаунт</th><th>Источник</th><th>Наблюдение</th><th>Управление</th><th>Категория</th><th>Наблюдений</th><th>Причина</th></tr></thead>
+  <tbody>
+  {% for result, account, membership in rows %}
+  <tr>
+    <td>{{ account.telegram_id }} {% if account.username %}(@{{ account.username }}){% endif %}</td>
+    <td>{% if membership.manual_source %}Ручное добавление{% endif %}{% if membership.manual_source and membership.automatic_source %} и {% endif %}{% if membership.automatic_source %}Автоматический сбор{% endif %}</td>
+    <td>{{ "Активно" if membership.active_observation else "Остановлено" }}</td>
+    <td>{% if user.role.value == "admin" and membership.active_observation %}<form method="post" action="/admin/accounts/{{ account.id }}/groups/{{ group.id }}/stop"><button class="button button-ghost" style="color:#5f6675;border-color:#dde2ea">Остановить</button></form>{% endif %}</td>
+    <td><span class="category {{ result.category.value }}">{{ result.category.value }}</span></td>
+    <td>{{ result.observations }}</td>
+    <td>{{ result.reasons | join("; ") }}{% if account.unavailable_reason %}<br><small>Статус аккаунта: {{ account.unavailable_reason }}</small>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</section>
+{% endblock %}

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Аналитика</p>
+  <h1>Участники</h1>
+  <p>Поиск и фильтрация классифицированных аккаунтов</p>
+</div>
+{% if user.role.value == "admin" %}
+<section class="card">
+  <div class="card-heading"><h2>Добавить наблюдаемого пользователя вручную</h2></div>
+  {% if groups %}
+  <form class="inline-form" method="post" action="/admin/accounts">
+    <label>Группа
+      <select name="group_id" required>
+        {% for group in groups %}<option value="{{ group.id }}">{{ group.title }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Telegram ID <input name="telegram_id" inputmode="numeric" required></label>
+    <label>Имя <input name="first_name"></label>
+    <label>Username <input name="username"></label>
+    <button class="button button-primary">Добавить</button>
+  </form>
+  {% else %}
+  <p>Сначала добавьте группу на странице «Группы».</p>
+  {% endif %}
+</section>
+{% endif %}
+<form class="filters" method="get">
+  <label>Поиск <input name="search" value="{{ search }}" placeholder="Имя, username или ID"></label>
+  <fieldset>
+    <legend>Группы</legend>
+    {% for group in groups %}
+    <label><input type="checkbox" name="groups" value="{{ group.id }}" {% if group.id in selected_groups %}checked{% endif %}> {{ group.title }}</label>
+    {% endfor %}
+  </fieldset>
+  <fieldset>
+    <legend>Категории</legend>
+    {% for category in categories %}
+    <label><input type="checkbox" name="categories" value="{{ category.value }}" {% if category in selected_categories %}checked{% endif %}> {{ category.value }}</label>
+    {% endfor %}
+  </fieldset>
+  <button class="button button-primary" type="submit">Применить</button>
+  <a class="reset-link" href="/participants">Сбросить</a>
+</form>
+<p class="result-count">Найдено: <strong>{{ total }}</strong></p>
+<section class="table-card">
+<div class="table-scroll">
+<table>
+  <thead><tr><th>Telegram ID</th><th>Имя</th><th>Username</th><th>Группа</th><th>Источник</th><th>Категория</th><th>Причина</th><th>Анализ</th></tr></thead>
+  <tbody>
+  {% for result, account, group, membership in rows %}
+  <tr>
+    <td>{{ account.telegram_id }}</td>
+    <td>{{ account.first_name or "—" }} {{ account.last_name or "" }}</td>
+    <td>{% if account.username %}@{{ account.username }}{% else %}—{% endif %}</td>
+    <td>{{ group.title }}</td>
+    <td>{% if membership and membership.manual_source %}Ручное добавление{% endif %}{% if membership and membership.manual_source and membership.automatic_source %} и {% endif %}{% if membership and membership.automatic_source %}Автоматический сбор{% endif %}{% if not membership or (not membership.manual_source and not membership.automatic_source) %}—{% endif %}</td>
+    <td><span class="category {{ result.category.value }}">{{ result.category.value }}</span></td>
+    <td>{% if result.reasons %}{{ result.reasons | join("; ") }}{% else %}Причина не сохранена{% endif %}{% if account.unavailable_reason %}<br><small>Статус аккаунта: {{ account.unavailable_reason }}</small>{% endif %}</td>
+    <td>{{ result.analyzed_at.strftime("%Y-%m-%d %H:%M") if result.analyzed_at else "—" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</section>
+{% if pages > 1 %}
+<div class="pagination">
+  {% for p in range(1, pages + 1) %}<a href="?page={{ p }}&search={{ search }}{% for g in selected_groups %}&groups={{ g }}{% endfor %}{% for c in selected_categories %}&categories={{ c.value }}{% endfor %}" {% if p == page %}aria-current="page"{% endif %}>{{ p }}</a>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

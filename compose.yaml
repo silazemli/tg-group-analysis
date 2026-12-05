@@ -1,0 +1,193 @@
+name: tg-group-analysis
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tg_analysis}
+      POSTGRES_USER: ${POSTGRES_USER:-tg_analysis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tg_analysis} -d ${POSTGRES_DB:-tg_analysis}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: tg-group-analysis:${APP_TAG:-latest}
+    build: .
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tg_analysis}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-tg_analysis}
+      DEMO_MODE: ${DEMO_MODE:-false}
+    command: ["python", "-m", "tg_group_analysis.migrate"]
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    image: tg-group-analysis:${APP_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tg_analysis}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-tg_analysis}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
+      METRICS_TOKEN_FILE: /run/secrets/metrics_token
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    secrets:
+      - metrics_token
+    command: ["tg-group-analysis"]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  worker:
+    image: tg-group-analysis:${APP_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tg_analysis}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-tg_analysis}
+      TG_API_ID: ${TG_API_ID:-}
+      TG_API_HASH: ${TG_API_HASH:-}
+      TG_SESSION: ${TG_SESSION:-/data/telegram.session}
+      TG_SERVICE_NAME: tg-group-analysis-worker
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+    volumes:
+      - app_sessions:/data
+    command: ["python", "-m", "tg_group_analysis.worker"]
+
+  prometheus:
+    image: prom/prometheus:v3.7.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=30d
+    secrets:
+      - metrics_token
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    expose:
+      - "9090"
+
+  loki:
+    image: grafana/loki:3.5.7
+    restart: unless-stopped
+    command: -config.file=/etc/loki/loki.yml
+    volumes:
+      - ./monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    expose:
+      - "3100"
+      
+  alloy:
+    image: grafana/alloy:v1.11.3
+    restart: unless-stopped
+    command: run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - alloy_data:/var/lib/alloy
+    expose:
+      - "12345"
+    
+
+  grafana:
+    image: grafana/grafana:12.2.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data_v2:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    restart: unless-stopped
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    expose:
+      - "8080"
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    restart: unless-stopped
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+    expose:
+      - "9100"
+
+  container-metrics:
+    build: .
+    image: tg-group-analysis:${APP_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      DOCKER_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-tg-group-analysis}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command: ["python", "-m", "tg_group_analysis.container_metrics_exporter"]
+    expose:
+      - "9400"
+
+secrets:
+  metrics_token:
+    environment: METRICS_TOKEN
+
+volumes:
+  postgres_data:
+  redis_data:
+  app_sessions:
+  prometheus_data:
+  loki_data:
+  alloy_data:
+  grafana_data_v2:

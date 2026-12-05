@@ -1,0 +1,53 @@
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex = "/(.*)"
+    target_label = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex = "/.+-(app|worker|postgres)-[0-9]+"
+    action = "keep"
+  }
+}
+
+loki.process "json_logs" {
+  stage.json {
+    expressions = {
+      timestamp = "timestamp",
+      level = "level",
+      service = "service",
+      event = "event",
+      task_id = "task_id",
+    }
+  }
+  stage.labels {
+    values = {
+      level = "level",
+      service = "service",
+      event = "event",
+    }
+  }
+  stage.timestamp {
+    source = "timestamp"
+    format = "RFC3339Nano"
+  }
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.source.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+  targets = discovery.relabel.containers.output
+  forward_to = [loki.process.json_logs.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

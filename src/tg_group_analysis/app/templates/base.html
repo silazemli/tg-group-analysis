@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Telegram Analysis{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  {% if user is defined and user %}
+  <nav class="topbar">
+    <a class="brand" href="/groups" aria-label="Telegram Analysis — на главную">
+      <span class="brand-mark">TA</span>
+      <span class="brand-name">Telegram Analysis</span>
+    </a>
+    <div class="nav-links">
+      <a href="/groups" class="{% if request.url.path == '/groups' %}active{% endif %}">
+        <span>Группы</span>
+      </a>
+      <a href="/participants" class="{% if request.url.path == '/participants' %}active{% endif %}">
+        <span>Участники</span>
+      </a>
+    </div>
+    <form class="logout-form" method="post" action="/logout">
+      <span class="user-chip">{{ user.username }}</span>
+      <button class="button button-ghost" type="submit">Выйти</button>
+    </form>
+  </nav>
+  {% endif %}
+  <main class="{% if not (user is defined and user) %}auth-main{% endif %}">{% block content %}{% endblock %}</main>
+</body>
+</html>

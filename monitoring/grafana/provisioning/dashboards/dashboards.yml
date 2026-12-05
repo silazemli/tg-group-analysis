@@ -1,0 +1,10 @@
+apiVersion: 1
+
+providers:
+  - name: tg-group-analysis
+    folder: Telegram Analysis
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading">
+  <p class="eyebrow">Рабочая область</p>
+  <h1>Группы</h1>
+  <p>Управление Telegram-группами и доступом</p>
+</div>
+{% if user.role.value == "admin" %}
+<div class="admin-grid">
+  <section class="card">
+    <div class="card-heading"><h2>Добавить группу</h2></div>
+    <form class="stacked-form" method="post" action="/admin/groups">
+      <label>Название <input name="title" placeholder="Название группы" required></label>
+      <label>ID, @username или ссылка <input name="telegram_ref" placeholder="-100..." required></label>
+      <button class="button button-primary">Добавить группу</button>
+    </form>
+  </section>
+  <section class="card">
+    <div class="card-heading"><h2>Создать пользователя</h2></div>
+    <form class="stacked-form" method="post" action="/admin/users">
+      <label>Имя <input name="username" placeholder="Имя пользователя" required></label>
+      <label>Пароль <input name="password" type="password" placeholder="Пароль" required></label>
+      <label>Роль <select name="role"><option value="user">Пользователь</option><option value="admin">Админ</option></select></label>
+      <button class="button button-primary">Создать пользователя</button>
+    </form>
+  </section>
+</div>
+{% endif %}
+<section class="table-card">
+  <div class="table-scroll">
+  <table>
+  <thead><tr><th>Название</th><th>Telegram ID</th><th>Участников</th><th>Статус последнего сбора</th><th>Время последнего сбора</th></tr></thead>
+  <tbody>
+  {% for group, member_count in rows %}
+  <tr>
+    <td><a class="table-link" href="/groups/{{ group.id }}">{{ group.title }}</a></td>
+    <td>{{ group.telegram_id or ("@" ~ group.username if group.username else "—") }}</td>
+    <td><span class="metric">{{ member_count }}</span></td>
+    <td>{% if group.last_run_status %}<span class="status status-{{ group.last_run_status }}">{{ group.last_run_status }}</span>{% else %}<span class="muted">Не запускался</span>{% endif %}</td>
+    <td>{{ group.last_run_at.strftime("%Y-%m-%d %H:%M UTC") if group.last_run_at else "—" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

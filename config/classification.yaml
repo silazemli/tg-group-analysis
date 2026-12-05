@@ -1,0 +1,11 @@
+minimum_messages: 20
+
+repetition:
+  threshold: 0.30
+
+regularity:
+  max_coefficient_of_variation: 0.18
+
+collection:
+  max_messages: 500
+  observation_days: 7

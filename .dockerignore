@@ -1,0 +1,52 @@
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.session
+*.session-journal
+secrets/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Git
+.git/
+.gitignore
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# Tests and local development
+tests/
+.pytest_cache/
+
+# Logs and temporary files
+*.log
+tmp/
+temp/
+
+# Local databases and data
+*.db
+*.sqlite
+*.sqlite3
+data/
