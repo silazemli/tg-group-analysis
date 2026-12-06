@@ -61,7 +61,9 @@ class ObservedTelegramGateway(Protocol):
 
     async def iter_messages(self, group_ref: str, limit: int, cutoff: datetime): ...
 
-    async def resolve_account(self, telegram_id: str) -> ParticipantSnapshot: ...
+    async def resolve_account(
+        self, group_ref: str, telegram_id: str
+    ) -> ParticipantSnapshot: ...
 
 
 async def collect_observed_account(
@@ -95,7 +97,7 @@ async def collect_observed_account(
             return result
         cutoff = datetime.now(UTC) - timedelta(days=config.observation_days)
         try:
-            participant = await gateway.resolve_account(telegram_id)
+            participant = await gateway.resolve_account(group_ref, telegram_id)
             result.participants = [
                 ParticipantSnapshot(
                     telegram_id=str(participant.id),
@@ -105,6 +107,11 @@ async def collect_observed_account(
                     is_bot_api=participant.bot,
                 )
             ]
+        except FloodWaitError as exc:
+            result.flood_waits += 1
+            result.telegram_errors += 1
+            result.error_message = f"Telegram ограничил разрешение аккаунта; повторите через {exc.seconds} с"
+            return result
         except (RPCError, ValueError, TypeError, OSError) as exc:
             result.telegram_errors += 1
             result.error_message = (
@@ -132,8 +139,6 @@ async def collect_observed_account(
                         )
                         result.processed_messages += 1
             result.messages_complete = True
-            result.observations[telegram_id] = observations
-            result.message_observation_count = len(observations)
         except FloodWaitError as exc:
             result.flood_waits += 1
             result.telegram_errors += 1
@@ -145,6 +150,8 @@ async def collect_observed_account(
             result.error_message = (
                 f"Не удалось получить сообщения аккаунта ({type(exc).__name__})"
             )
+        result.observations[telegram_id] = observations
+        result.message_observation_count = len(observations)
         return result
     except FloodWaitError as exc:
         result.flood_waits += 1

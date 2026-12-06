@@ -93,8 +93,12 @@ class TelethonGateway:
         async for participant in self.client.iter_participants(to_peer(group_ref)):
             yield participant
 
-    async def resolve_account(self, telegram_id: str):
-        return await self.client.get_entity(int(telegram_id))
+    async def resolve_account(self, group_ref: str, telegram_id: str):
+        target_id = int(telegram_id)
+        async for participant in self.iter_participants(group_ref):
+            if participant.id == target_id:
+                return participant
+        raise ValueError("Account is not a participant of the target group")
 
     async def iter_messages(self, group_ref: str, limit: int, cutoff: datetime):
         async for message in self.client.iter_messages(to_peer(group_ref), limit=limit):

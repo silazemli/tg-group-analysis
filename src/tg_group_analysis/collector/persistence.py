@@ -140,7 +140,6 @@ def persist_collection(
                 new_memberships += 1
             else:
                 memberships_by_account_id[account.id].automatic_source = True
-                memberships_by_account_id[account.id].active_observation = True
 
             analysis = analyses_by_account_id.get(account.id)
             is_new_analysis = analysis is None

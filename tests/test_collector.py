@@ -214,6 +214,99 @@ def test_partial_participant_fetch_keeps_data_and_stops_gateway():
     assert result.observations["42"][0].text == "sample"
 
 
+def test_manual_observation_keeps_partial_messages_on_history_error(monkeypatch):
+    from tg_group_analysis.collector.telegram import collect_observed_account
+
+    config = load_config()
+    monkeypatch.setenv("TG_API_ID", "123")
+    monkeypatch.setenv("TG_API_HASH", "test-hash")
+    now = datetime.now(UTC)
+
+    class FakeObservedGateway:
+        client = SimpleNamespace(is_user_authorized=lambda: None)
+
+        async def start(self):
+            pass
+
+        async def stop(self):
+            pass
+
+        async def resolve_account(self, group_ref, telegram_id):
+            assert group_ref == "target-group"
+            assert telegram_id == "42"
+            return SimpleNamespace(
+                id=42,
+                first_name="Observed",
+                last_name=None,
+                username=None,
+                bot=False,
+            )
+
+        async def iter_messages(self, _group_ref, limit, cutoff):
+            assert limit == config.collection.max_messages
+            yield SimpleNamespace(sender_id=42, message="partial", date=now)
+            raise OSError("temporary history error")
+
+    gateway = FakeObservedGateway()
+
+    async def is_user_authorized():
+        return True
+
+    gateway.client.is_user_authorized = is_user_authorized
+    monkeypatch.setattr(
+        "tg_group_analysis.collector.telegram.TelethonGateway",
+        lambda *_args: gateway,
+    )
+    result = asyncio.run(
+        collect_observed_account("target-group", "42", config.collection)
+    )
+
+    assert result.messages_complete is False
+    assert result.observations["42"][0].text == "partial"
+    assert result.message_observation_count == 1
+    assert result.processed_messages == 1
+
+
+def test_manual_observation_counts_flood_wait_during_account_resolution(monkeypatch):
+    from telethon.errors import FloodWaitError
+
+    from tg_group_analysis.collector.telegram import collect_observed_account
+
+    config = load_config()
+
+    class FakeObservedGateway:
+        client = SimpleNamespace()
+
+        async def start(self):
+            pass
+
+        async def stop(self):
+            pass
+
+        async def resolve_account(self, _group_ref, _telegram_id):
+            raise FloodWaitError(None, capture=21)
+
+    async def is_user_authorized():
+        return True
+
+    gateway = FakeObservedGateway()
+    gateway.client.is_user_authorized = is_user_authorized
+    monkeypatch.setattr(
+        "tg_group_analysis.collector.telegram.TelethonGateway",
+        lambda *_args: gateway,
+    )
+    monkeypatch.setenv("TG_API_ID", "123")
+    monkeypatch.setenv("TG_API_HASH", "test-hash")
+
+    result = asyncio.run(
+        collect_observed_account("target-group", "42", config.collection)
+    )
+
+    assert result.flood_waits == 1
+    assert result.telegram_errors == 1
+    assert "21 с" in result.error_message
+
+
 def test_gateway_is_not_stopped_if_start_fails():
     class FakeGateway:
         def __init__(self):
@@ -249,6 +342,23 @@ def test_default_gateway_reports_missing_credentials(monkeypatch):
 
     assert result.telegram_errors == 1
     assert result.error_message == "Telegram API credentials are not configured"
+
+
+def test_resolve_account_finds_group_participant_without_cached_entity():
+    from tg_group_analysis.telegram import TelethonGateway
+
+    class FakeClient:
+        async def iter_participants(self, group_ref):
+            assert group_ref == "target-group"
+            yield SimpleNamespace(id=7)
+            yield SimpleNamespace(id=42)
+
+    gateway = object.__new__(TelethonGateway)
+    gateway.client = FakeClient()
+
+    participant = asyncio.run(gateway.resolve_account("target-group", "42"))
+
+    assert participant.id == 42
 
 
 def test_numeric_group_refs_become_integers_for_telethon():
@@ -364,6 +474,10 @@ def test_process_collection_uses_fake_gateway_and_preserves_unique_records(
             assert not duplicate_memberships
             assert not duplicate_analyses
 
+            stopped_membership = memberships[0]
+            stopped_membership.active_observation = False
+            stopped_account_id = stopped_membership.account_id
+            db.commit()
             second_run = CollectionRun(group_id=group_id, status=RunStatus.queued)
             db.add(second_run)
             db.commit()
@@ -389,6 +503,12 @@ def test_process_collection_uses_fake_gateway_and_preserves_unique_records(
             assert second_run.new_accounts == 0
             assert second_run.new_memberships == 0
             assert len(accounts) == len(memberships) == len(analyses) == 3
+            stopped_membership = next(
+                membership
+                for membership in memberships
+                if membership.account_id == stopped_account_id
+            )
+            assert stopped_membership.active_observation is False
 
             duplicate_accounts = (
                 db.query(TelegramAccount.telegram_id)
