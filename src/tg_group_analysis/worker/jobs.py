@@ -37,9 +37,7 @@ def process_job(
             run = db.get(CollectionRun, run_id)
             if run is None:
                 return "done", 0
-            effective_attempt = max(attempt, run.attempt_count + 1)
-            run.attempt_count = effective_attempt
-            db.commit()
+            effective_attempt = max(attempt, run.attempt_count)
         claimed = process_collection(run_id, config)
         if not claimed:
             return "done", 0
