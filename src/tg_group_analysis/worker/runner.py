@@ -11,7 +11,7 @@ from ..redis_queue import (
     QueueMessage,
     RedisQueueError,
 )
-from .jobs import process_job
+from .jobs import fail_crashed_job, process_job
 
 logger = configure_logging()
 
@@ -82,8 +82,16 @@ def run_worker(
                 "Collection job crashed",
                 extra={"event": "worker.job_crash", "task_id": run_id.run_id},
             )
-            outcome = "dead" if run_id.attempt >= MAX_ATTEMPTS else "retry"
-            attempt_count = run_id.attempt
+            outcome = "dead"
+            attempt_count = MAX_ATTEMPTS
+            try:
+                fail_crashed_job(run_id.run_id, "Unexpected worker error")
+            except Exception:
+                logger.exception(
+                    "Could not mark crashed job failed",
+                    extra={"event": "worker.job_failure_update_error", "task_id": run_id.run_id},
+                )
+                outcome = "retry"
         finally:
             heartbeat_stop.set()
             heartbeat.join()

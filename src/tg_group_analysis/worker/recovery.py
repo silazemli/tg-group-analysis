@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ..database import db_session
 from ..models import CollectionRun, RunStatus, TelegramGroup
-from ..redis_queue import RedisQueue
+from ..redis_queue import MAX_ATTEMPTS, RedisQueue
 
 
 def recover_pending_jobs(queue: RedisQueue) -> None:
@@ -11,7 +11,7 @@ def recover_pending_jobs(queue: RedisQueue) -> None:
             db.query(CollectionRun)
             .filter(
                 CollectionRun.status == RunStatus.running,
-                CollectionRun.attempt_count < 5,
+                CollectionRun.attempt_count < MAX_ATTEMPTS,
             )
             .with_for_update()
             .all()
@@ -32,7 +32,7 @@ def recover_pending_jobs(queue: RedisQueue) -> None:
             db.query(CollectionRun)
             .filter(
                 CollectionRun.status == RunStatus.running,
-                CollectionRun.attempt_count >= 5,
+                CollectionRun.attempt_count >= MAX_ATTEMPTS,
             )
             .with_for_update()
             .all()

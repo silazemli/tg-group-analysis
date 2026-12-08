@@ -14,6 +14,20 @@ from ..redis_queue import MAX_ATTEMPTS
 logger = configure_logging()
 
 
+def fail_crashed_job(run_id: int, reason: str) -> None:
+    with db_session() as db:
+        run = db.get(CollectionRun, run_id)
+        if run is None or run.status != RunStatus.running:
+            return
+        run.status = RunStatus.failed
+        run.finished_at = datetime.now(UTC)
+        run.error_message = reason[:1000]
+        if run.manual_account_id is None:
+            group = db.get(TelegramGroup, run.group_id)
+            if group is not None:
+                group.last_run_status = RunStatus.failed.value
+
+
 def process_job(
     run_id: int, config: ClassificationConfig, attempt: int
 ) -> tuple[str, int]:
@@ -24,6 +38,7 @@ def process_job(
             if run is None:
                 return "done", 0
             effective_attempt = max(attempt, run.attempt_count + 1)
+            run.attempt_count = effective_attempt
             db.commit()
         claimed = process_collection(run_id, config)
         if not claimed:
@@ -33,9 +48,10 @@ def process_job(
             if run is None or run.status in (RunStatus.completed, RunStatus.partial):
                 return "done", run.attempt_count if run is not None else 0
             if run.status == RunStatus.failed:
+                run.attempt_count = max(run.attempt_count, effective_attempt)
                 if effective_attempt >= MAX_ATTEMPTS:
                     db.commit()
-                    return "dead", run.attempt_count
+                    return "dead", max(run.attempt_count, effective_attempt)
                 run.status = RunStatus.queued
                 run.started_at = None
                 run.finished_at = None
@@ -44,7 +60,7 @@ def process_job(
                     if group is not None:
                         group.last_run_status = RunStatus.queued.value
                 db.commit()
-                return "retry"
+                return "retry", run.attempt_count
             if run.status != RunStatus.running:
                 return "done", run.attempt_count
             if effective_attempt >= MAX_ATTEMPTS:
@@ -52,7 +68,7 @@ def process_job(
                 run.finished_at = datetime.now(UTC)
                 run.error_message = "Maximum collection attempts exceeded"
                 db.commit()
-                return "dead", run.attempt_count
+                return "dead", max(run.attempt_count, effective_attempt)
             run.status = RunStatus.queued
             run.started_at = None
             if run.manual_account_id is None:
@@ -83,13 +99,14 @@ def process_job(
                         0.0, (run.finished_at - run.started_at).total_seconds()
                     )
                 run.error_message = f"Worker job failed ({type(exc).__name__})"
+                run.attempt_count = max(run.attempt_count, effective_attempt)
                 if effective_attempt >= MAX_ATTEMPTS:
                     if run.manual_account_id is None:
                         group = db.get(TelegramGroup, run.group_id)
                         if group is not None:
                             group.last_run_status = RunStatus.failed.value
                     db.commit()
-                    return "dead", run.attempt_count
+                    return "dead", max(run.attempt_count, effective_attempt)
                 run.status = RunStatus.queued
                 run.started_at = None
                 if run.manual_account_id is None:
@@ -97,5 +114,5 @@ def process_job(
                     if group is not None:
                         group.last_run_status = RunStatus.queued.value
                 db.commit()
-                return "retry", run.attempt_count
+                return "retry", max(run.attempt_count, effective_attempt)
         return "done", 0

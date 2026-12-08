@@ -34,6 +34,7 @@ local due = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, 10
 for _, member in ipairs(due) do
     local event = cjson.decode(member)
     local run_id = tostring(event["run_id"])
+    redis.call('HSET', KEYS[3], run_id, '1')
     redis.call('XADD', KEYS[2], '*', 'run_id', run_id, 'attempt', tostring(event["attempt"]))
     redis.call('ZREM', KEYS[1], member)
 end
@@ -41,7 +42,6 @@ return #due
 """
 RETRY_SCRIPT = """
 local message = cjson.decode(ARGV[2])
-redis.call('HDEL', KEYS[3], ARGV[5])
 redis.call('ZADD', KEYS[1], ARGV[1], cjson.encode({run_id=message["run_id"], attempt=message["attempt"]}))
 redis.call('XACK', KEYS[2], ARGV[3], ARGV[4])
 redis.call('XDEL', KEYS[2], ARGV[4])
@@ -79,9 +79,10 @@ class RedisQueue:
     def _promote_delayed(self) -> None:
         self.client.eval(
             PROMOTE_DELAYED_SCRIPT,
-            2,
+            3,
             DELAYED_SET,
             STREAM_NAME,
+            INFLIGHT_HASH,
             int(time.time()),
         )
 
@@ -213,20 +214,12 @@ class RedisQueue:
 
     def recover(self, run_ids: list[int]) -> None:
         try:
-            pending = self.client.xpending_range(
-                STREAM_NAME, CONSUMER_GROUP, min="-", max="+", count=10000
-            )
-            pending_ids = {
-                int(self.client.xrange(STREAM_NAME, min=item["message_id"], max=item["message_id"])[0][1]["run_id"])
-                for item in pending
-            }
-            stream_ids = {
-                int(fields["run_id"])
-                for _, fields in self.client.xrange(STREAM_NAME)
-                if "run_id" in fields
+            delayed_ids = {
+                int(json.loads(member)["run_id"])
+                for member in self.client.zrange(DELAYED_SET, 0, -1)
             }
             for run_id in run_ids:
-                if run_id not in pending_ids and run_id not in stream_ids:
+                if run_id not in delayed_ids:
                     self.enqueue(run_id)
         except RedisError as exc:
             raise RedisQueueError("Could not recover collection queue") from exc
