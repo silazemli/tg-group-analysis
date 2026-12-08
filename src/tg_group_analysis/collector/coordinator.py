@@ -38,11 +38,11 @@ def process_collection(
     run_id: int,
     config: ClassificationConfig,
     gateway_factory: GatewayFactory = TelethonGateway.from_environment,
-) -> None:
+) -> bool:
     started = time.monotonic()
     job = _claim_collection_job(run_id, started)
     if job is None:
-        return
+        return False
 
     try:
         if job.manual_account_id is not None:
@@ -58,7 +58,7 @@ def process_collection(
                     "Observed account no longer exists",
                     started,
                 )
-                return
+                return True
             collection = asyncio.run(
                 _collect_observed_account(job.group_ref, telegram_id, config.collection)
             )
@@ -91,7 +91,7 @@ def process_collection(
             started,
             telegram_error=isinstance(exc, (TimeoutError, RPCError, OSError)),
         )
-        return
+        return True
 
     try:
         persist_collection(job, collection, config, started)
@@ -107,6 +107,7 @@ def process_collection(
             "Collection results could not be saved",
             started,
         )
+    return True
 
 
 def _claim_collection_job(run_id: int, started: float) -> CollectionJob | None:
@@ -163,6 +164,7 @@ def _claim_collection_job(run_id: int, started: float) -> CollectionJob | None:
             return None
 
         run.status = RunStatus.running
+        run.attempt_count += 1
         run.started_at = datetime.now(UTC)
         run.error_message = None
         if run.manual_account_id is None:

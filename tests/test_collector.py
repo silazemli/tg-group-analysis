@@ -109,8 +109,8 @@ def test_partial_message_collection_marks_non_bots_unknown_and_splits_counters(
 
     monkeypatch.setattr(coordinator, "_collect_telegram", collect)
     try:
-        process_collection(run_id, config)
-        process_collection(run_id, config)
+        assert process_collection(run_id, config) is True
+        assert process_collection(run_id, config) is False
 
         assert collection_calls == [("123456", config.collection)]
         with real_db_session() as db:

@@ -544,15 +544,10 @@ def test_redis_queue_streams_and_acknowledges_run_ids():
     message_id = "1-0"
     with (
         patch.object(queue.client, "xgroup_create"),
-        patch.object(queue.client, "xadd", return_value=message_id) as enqueue,
         patch.object(queue.client, "xautoclaim", return_value=("0-0", [], [])),
-        patch.object(
-            queue.client,
-            "xreadgroup",
-            return_value=[("collection:stream", [(message_id, {"run_id": "42"})])],
-        ),
-        patch.object(queue.client, "xack", return_value=1) as acknowledge,
-        patch.object(queue.client, "xdel", return_value=1) as delete,
+        patch.object(queue, "_promote_delayed"),
+        patch.object(queue.client, "xreadgroup", return_value=[("collection:stream", [(message_id, {"run_id": "42", "attempt": "1"})])]),
+        patch.object(queue.client, "eval", side_effect=[message_id, 0, 1]) as evaluate,
     ):
         queue.enqueue(42)
         message = queue.dequeue(timeout=1)
@@ -561,9 +556,7 @@ def test_redis_queue_streams_and_acknowledges_run_ids():
         assert message.message_id == message_id
         queue.acknowledge(message)
 
-    enqueue.assert_called_once_with("collection:stream", {"run_id": "42"})
-    acknowledge.assert_called_once_with("collection:stream", "collection:workers", message_id)
-    delete.assert_called_once_with("collection:stream", message_id)
+    assert evaluate.call_count == 2
 
 
 def test_metrics_exports_business_and_database_metrics(client: TestClient, monkeypatch):

@@ -5,7 +5,12 @@ from typing import Protocol
 
 from ..classification import ClassificationConfig
 from ..logging_setup import configure_logging
-from ..redis_queue import QueueMessage, RedisQueueError
+from ..redis_queue import (
+    MAX_ATTEMPTS,
+    RETRY_BASE_DELAY_SECONDS,
+    QueueMessage,
+    RedisQueueError,
+)
 from .jobs import process_job
 
 logger = configure_logging()
@@ -17,6 +22,10 @@ class WorkerQueue(Protocol):
     def touch(self, message: QueueMessage) -> None: ...
 
     def acknowledge(self, message: QueueMessage) -> None: ...
+
+    def retry(self, message: QueueMessage, delay_seconds: int) -> None: ...
+
+    def dead_letter(self, message: QueueMessage) -> None: ...
 
 
 def _refresh_visibility(
@@ -42,7 +51,7 @@ def run_worker(
 ) -> None:
     while not stop_event.is_set():
         try:
-            run_id = queue.dequeue(timeout=5)
+            message = queue.dequeue(timeout=5)
         except RedisQueueError as exc:
             if stop_event.is_set():
                 break
@@ -54,10 +63,11 @@ def run_worker(
             stop_event.wait(2)
             continue
 
-        if run_id is None:
+        if message is None:
             continue
         if stop_event.is_set():
             break
+        run_id = message
         heartbeat_stop = threading.Event()
         heartbeat = threading.Thread(
             target=_refresh_visibility,
@@ -66,21 +76,28 @@ def run_worker(
         )
         heartbeat.start()
         try:
-            process_job(run_id.run_id, config)
+            outcome, attempt_count = process_job(run_id.run_id, config, run_id.attempt)
         except Exception:
             logger.exception(
                 "Collection job crashed",
                 extra={"event": "worker.job_crash", "task_id": run_id.run_id},
             )
-            continue
+            outcome = "dead" if run_id.attempt >= MAX_ATTEMPTS else "retry"
+            attempt_count = run_id.attempt
         finally:
             heartbeat_stop.set()
             heartbeat.join()
         try:
-            queue.acknowledge(run_id)
+            if outcome == "dead" or (outcome == "retry" and attempt_count >= MAX_ATTEMPTS):
+                queue.dead_letter(run_id)
+            elif outcome == "retry":
+                delay = RETRY_BASE_DELAY_SECONDS * (2 ** max(0, attempt_count - 1))
+                queue.retry(run_id, delay)
+            else:
+                queue.acknowledge(run_id)
         except RedisQueueError as exc:
             logger.error(
-                "Could not acknowledge completed job (%s)",
+                "Could not finalize queue message (%s)",
                 type(exc).__name__,
                 extra={"event": "worker.acknowledgement_error", "task_id": run_id.run_id},
             )

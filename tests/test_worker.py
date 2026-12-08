@@ -16,7 +16,7 @@ def test_worker_finishes_current_job_then_stops(monkeypatch):
     class FakeQueue:
         def dequeue(self, timeout):
             dequeued.append(timeout)
-            return runner.QueueMessage(run_id=17, message_id="1-0")
+            return runner.QueueMessage(run_id=17, message_id="1-0", attempt=1)
 
         def touch(self, message):
             _ = message
@@ -24,10 +24,17 @@ def test_worker_finishes_current_job_then_stops(monkeypatch):
         def acknowledge(self, message):
             acknowledged.append(message.message_id)
 
-    def process_job(run_id, _config):
-        _ = _config
+        def retry(self, message, delay_seconds):
+            _ = message, delay_seconds
+
+        def dead_letter(self, message):
+            _ = message
+
+    def process_job(run_id, _config, attempt):
+        _ = _config, attempt
         processed.append(run_id)
         stop_event.set()
+        return "done", 1
 
     monkeypatch.setattr(runner, "process_job", process_job)
 
@@ -89,13 +96,19 @@ def test_worker_leaves_job_unacknowledged_if_shutdown_arrives_during_dequeue():
         def dequeue(self, timeout):
             assert timeout == 5
             stop_event.set()
-            return runner.QueueMessage(run_id=23, message_id="2-0")
+            return runner.QueueMessage(run_id=23, message_id="2-0", attempt=1)
 
         def touch(self, message):
             _ = message
 
         def acknowledge(self, message):
             acknowledged.append(message.run_id)
+
+        def retry(self, message, delay_seconds):
+            _ = message, delay_seconds
+
+        def dead_letter(self, message):
+            _ = message
 
     runner.run_worker(FakeQueue(), config=load_config(), stop_event=stop_event)
 

@@ -191,6 +191,7 @@ class CollectionRun(Base):
         DateTime(timezone=True), nullable=True
     )
     duration_seconds: Mapped[float] = mapped_column(Float, default=0)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     new_accounts: Mapped[int] = mapped_column(Integer, default=0)
     new_memberships: Mapped[int] = mapped_column(Integer, default=0)
     updated_accounts: Mapped[int] = mapped_column(Integer, default=0)
