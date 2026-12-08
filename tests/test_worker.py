@@ -11,11 +11,18 @@ def test_worker_finishes_current_job_then_stops(monkeypatch):
     stop_event = threading.Event()
     dequeued = []
     processed = []
+    acknowledged = []
 
     class FakeQueue:
         def dequeue(self, timeout):
             dequeued.append(timeout)
-            return 17
+            return runner.QueueMessage(run_id=17, message_id="1-0")
+
+        def touch(self, message):
+            _ = message
+
+        def acknowledge(self, message):
+            acknowledged.append(message.message_id)
 
     def process_job(run_id, _config):
         _ = _config
@@ -28,6 +35,7 @@ def test_worker_finishes_current_job_then_stops(monkeypatch):
 
     assert dequeued == [5]
     assert processed == [17]
+    assert acknowledged == ["1-0"]
 
 
 def test_recovery_requeues_queued_and_interrupted_runs():
@@ -73,19 +81,22 @@ def test_recovery_requeues_queued_and_interrupted_runs():
             db.commit()
 
 
-def test_worker_requeues_job_if_shutdown_arrives_during_dequeue():
+def test_worker_leaves_job_unacknowledged_if_shutdown_arrives_during_dequeue():
     stop_event = threading.Event()
-    requeued = []
+    acknowledged = []
 
     class FakeQueue:
         def dequeue(self, timeout):
             assert timeout == 5
             stop_event.set()
-            return 23
+            return runner.QueueMessage(run_id=23, message_id="2-0")
 
-        def enqueue(self, run_id):
-            requeued.append(run_id)
+        def touch(self, message):
+            _ = message
+
+        def acknowledge(self, message):
+            acknowledged.append(message.run_id)
 
     runner.run_worker(FakeQueue(), config=load_config(), stop_event=stop_event)
 
-    assert requeued == [23]
+    assert acknowledged == []
